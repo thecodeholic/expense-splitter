@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Middleware\EnsureGroupMembership;
+use App\Http\Middleware\EnsureStableSession;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RateLimitMutations;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,8 +17,15 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->web(append: [
+            EnsureStableSession::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+        ]);
+
+        // Register middleware aliases
+        $middleware->alias([
+            'group.member' => EnsureGroupMembership::class,
+            'rate.limit.mutations' => RateLimitMutations::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

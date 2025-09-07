@@ -4,6 +4,7 @@ import { Member, Expense, Balance, Settlement, BalancesResponse } from '../types
 import ExpenseForm from '../components/ExpenseForm';
 import ExpenseList from '../components/ExpenseList';
 import BalancesSection from '../components/BalancesSection';
+import sessionManager from '../lib/sessionManager';
 
 interface Group {
     id: number;
@@ -27,7 +28,10 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
     const [displayName, setDisplayName] = useState('');
     const [joinError, setJoinError] = useState('');
     const [isJoining, setIsJoining] = useState(false);
+    const [actionError, setActionError] = useState('');
+    const [showActionError, setShowActionError] = useState(false);
     const [membersList, setMembersList] = useState(members);
+    const [currentMemberState, setCurrentMemberState] = useState<Member | null>(currentMember);
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [balances, setBalances] = useState<Balance[]>([]);
     const [settlements, setSettlements] = useState<Settlement[]>([]);
@@ -44,11 +48,19 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
         loadAllData();
     }, []);
 
-    // Check if user needs to join for editing (but allow viewing without joining)
+    // Initialize session manager and check local storage
     useEffect(() => {
-        // Only show join modal if user tries to perform an action that requires membership
-        // For now, we'll show it on mount if not a member, but allow viewing
-    }, [currentMember]);
+        // Store current member info in session manager if available
+        if (currentMember) {
+            sessionManager.setGroupMember(group.share_token, currentMember.display_name, currentMember.joined_at);
+            // Sync currentMemberState with currentMember prop on page load
+            setCurrentMemberState(currentMember);
+        } else {
+            // Clear any stale local storage data if user is not a member
+            sessionManager.removeGroupMember(group.share_token);
+            setCurrentMemberState(null);
+        }
+    }, [currentMember, group.share_token]);
 
     const loadAllData = async () => {
         setLoading(true);
@@ -71,6 +83,19 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             }
             if (membersResponse.ok) {
                 setMembersList(membersData.members);
+
+                // Only update currentMemberState if we don't already have one from props
+                // This prevents overriding the currentMember prop on page refresh
+                if (!currentMemberState) {
+                    const sessionId = sessionManager.getSessionId();
+                    const currentMemberFromList = membersData.members.find((member: Member) =>
+                        member.session_key === sessionId
+                    );
+
+                    if (currentMemberFromList) {
+                        setCurrentMemberState(currentMemberFromList);
+                    }
+                }
             }
             if (balancesResponse.ok) {
                 setBalances(balancesData.balances);
@@ -125,6 +150,28 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
         }
     };
 
+    // Helper function to check if user can perform actions
+    const canPerformAction = (): boolean => {
+        return currentMemberState !== null || isOwner;
+    };
+
+    // Helper function to show action error
+    const showActionErrorModal = (message: string) => {
+        setActionError(message);
+        setShowActionError(true);
+    };
+
+    // Helper function to handle API errors
+    const handleApiError = (error: any, defaultMessage: string) => {
+        if (error?.requires_join) {
+            setShowJoinModal(true);
+        } else if (error?.message) {
+            showActionErrorModal(error.message);
+        } else {
+            showActionErrorModal(defaultMessage);
+        }
+    };
+
     const handleJoin = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!displayName.trim()) return;
@@ -146,10 +193,27 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
 
             if (response.ok) {
                 setShowJoinModal(false);
+                // Store member info in session manager
+                sessionManager.setGroupMember(group.share_token, displayName, new Date().toISOString());
+
+                // Immediately update the current member state
+                const newMember: Member = {
+                    id: data.member.id,
+                    display_name: displayName,
+                    session_key: sessionManager.getSessionId(),
+                    joined_at: new Date().toISOString(),
+                    group_id: group.id
+                };
+                setCurrentMemberState(newMember);
+
                 // Reload all data to get updated member information
                 loadAllData();
             } else {
-                setJoinError(data.errors?.display_name?.[0] || 'Failed to join group');
+                if (data.error === 'Name already taken') {
+                    setJoinError(data.message || 'This name is already taken in this group.');
+                } else {
+                    setJoinError(data.message || 'Failed to join group. Please try again.');
+                }
             }
         } catch (error) {
             setJoinError('Failed to join group. Please try again.');
@@ -159,6 +223,12 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
     };
 
     const handleExpenseSubmit = async (data: { title: string; amount: number }) => {
+        // Check if user can perform this action
+        if (!canPerformAction()) {
+            setShowJoinModal(true);
+            return;
+        }
+
         setIsSubmittingExpense(true);
         try {
             const response = await fetch(`/groups/${group.share_token}/expenses`, {
@@ -175,16 +245,28 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                 setExpenses(prev => [result.expense, ...prev]);
                 loadAllData(); // Refresh all data when expense is added
             } else {
-                console.error('Error creating expense:', result);
+                if (response.status === 403) {
+                    handleApiError(result, 'You must be a member of this group to add expenses.');
+                } else if (response.status === 429) {
+                    handleApiError(result, 'You are making changes too quickly. Please wait a moment.');
+                } else {
+                    handleApiError(result, 'Failed to add expense. Please try again.');
+                }
             }
         } catch (error) {
-            console.error('Error creating expense:', error);
+            handleApiError(error, 'Failed to add expense. Please try again.');
         } finally {
             setIsSubmittingExpense(false);
         }
     };
 
     const handleExpenseEdit = async (expense: Expense) => {
+        // Check if user can perform this action
+        if (!canPerformAction()) {
+            setShowJoinModal(true);
+            return;
+        }
+
         try {
             const response = await fetch(`/groups/${group.share_token}/expenses/${expense.id}`, {
                 method: 'PATCH',
@@ -203,14 +285,26 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                 setExpenses(prev => prev.map(e => e.id === expense.id ? result.expense : e));
                 loadAllData(); // Refresh all data when expense is edited
             } else {
-                console.error('Error updating expense:', result);
+                if (response.status === 403) {
+                    handleApiError(result, 'You can only edit expenses that you created.');
+                } else if (response.status === 429) {
+                    handleApiError(result, 'You are making changes too quickly. Please wait a moment.');
+                } else {
+                    handleApiError(result, 'Failed to update expense. Please try again.');
+                }
             }
         } catch (error) {
-            console.error('Error updating expense:', error);
+            handleApiError(error, 'Failed to update expense. Please try again.');
         }
     };
 
     const handleExpenseDelete = async (expenseId: number) => {
+        // Check if user can perform this action
+        if (!canPerformAction()) {
+            setShowJoinModal(true);
+            return;
+        }
+
         setIsDeletingExpense(expenseId);
         try {
             const response = await fetch(`/groups/${group.share_token}/expenses/${expenseId}`, {
@@ -225,10 +319,16 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                 loadAllData(); // Refresh all data when expense is deleted
             } else {
                 const result = await response.json();
-                console.error('Error deleting expense:', result);
+                if (response.status === 403) {
+                    handleApiError(result, 'You can only delete expenses that you created.');
+                } else if (response.status === 429) {
+                    handleApiError(result, 'You are making changes too quickly. Please wait a moment.');
+                } else {
+                    handleApiError(result, 'Failed to delete expense. Please try again.');
+                }
             }
         } catch (error) {
-            console.error('Error deleting expense:', error);
+            handleApiError(error, 'Failed to delete expense. Please try again.');
         } finally {
             setIsDeletingExpense(null);
         }
@@ -258,6 +358,39 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                 <link rel="preconnect" href="https://fonts.bunny.net" />
                 <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700" rel="stylesheet" />
             </Head>
+
+            {/* Action Error Modal */}
+            {showActionError && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-8">
+                        <div className="text-center mb-6">
+                            <div className="inline-flex items-center justify-center w-16 h-16 bg-red-100 dark:bg-red-900/20 rounded-2xl mb-4">
+                                <svg className="w-8 h-8 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                                </svg>
+                            </div>
+                            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
+                                Action Failed
+                            </h2>
+                            <p className="text-gray-600 dark:text-gray-400">
+                                {actionError}
+                            </p>
+                        </div>
+
+                        <div className="flex space-x-3">
+                            <button
+                                onClick={() => setShowActionError(false)}
+                                className="flex-1 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-6 py-3 rounded-xl font-semibold hover:bg-gray-300 dark:hover:bg-gray-600 transition-all duration-200 flex items-center justify-center space-x-2"
+                            >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                                <span>Close</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Join Group Modal */}
             {showJoinModal && (
@@ -434,14 +567,14 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                             <div
                                                 key={member.id}
                                                 className={`flex items-center justify-between p-4 rounded-xl border-2 transition-all duration-200 ${
-                                                    currentMember?.id === member.id
+                                                    currentMemberState?.id === member.id
                                                         ? 'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-700'
                                                         : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600'
                                                 }`}
                                             >
                                                 <div className="flex items-center space-x-3">
                                                     <div className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm ${
-                                                        currentMember?.id === member.id
+                                                        currentMemberState?.id === member.id
                                                             ? 'bg-indigo-500 text-white'
                                                             : 'bg-gray-400 text-white'
                                                     }`}>
@@ -449,12 +582,12 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                     </div>
                                                     <div>
                                                         <p className={`font-semibold ${
-                                                            currentMember?.id === member.id
+                                                            currentMemberState?.id === member.id
                                                                 ? 'text-indigo-900 dark:text-indigo-100'
                                                                 : 'text-gray-900 dark:text-white'
                                                         }`}>
                                                             {member.display_name}
-                                                            {currentMember?.id === member.id && (
+                                                            {currentMemberState?.id === member.id && (
                                                                 <span className="ml-2 text-xs bg-indigo-100 dark:bg-indigo-800 text-indigo-800 dark:text-indigo-200 px-2 py-1 rounded-full">
                                                                     You
                                                                 </span>
@@ -507,7 +640,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                             <div
                                                                 key={balance.member_id}
                                                                 className={`p-4 rounded-xl border-2 ${
-                                                                    currentMember?.id === balance.member_id
+                                                                    currentMemberState?.id === balance.member_id
                                                                         ? 'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-700'
                                                                         : 'bg-gray-50 dark:bg-gray-700 border-gray-200 dark:border-gray-600'
                                                                 }`}
@@ -515,12 +648,12 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                                 <div className="flex items-center justify-between">
                                                                     <div>
                                                                         <p className={`font-semibold ${
-                                                                            currentMember?.id === balance.member_id
+                                                                            currentMemberState?.id === balance.member_id
                                                                                 ? 'text-indigo-900 dark:text-indigo-100'
                                                                                 : 'text-gray-900 dark:text-white'
                                                                         }`}>
                                                                             {balance.name}
-                                                                            {currentMember?.id === balance.member_id && (
+                                                                            {currentMemberState?.id === balance.member_id && (
                                                                                 <span className="ml-2 text-xs bg-indigo-100 dark:bg-indigo-800 text-indigo-800 dark:text-indigo-200 px-2 py-1 rounded-full">
                                                                                     You
                                                                                 </span>
@@ -630,7 +763,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                         </div>
 
                                         {/* Add Expense Form - Only show if user is a member */}
-                                        {currentMember && (
+                                        {currentMemberState && (
                                             <div className="mb-6">
                                                 <ExpenseForm
                                                     onSubmit={handleExpenseSubmit}
@@ -668,7 +801,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                                     ${Number(expense.amount).toFixed(2)}
                                                                 </span>
                                                                 {/* Edit/Delete buttons - Only show if user is a member and created this expense */}
-                                                                {currentMember && expense.created_by_session === currentMember.session_key && (
+                                                                {currentMemberState && expense.created_by_session === currentMemberState.session_key && (
                                                                     <div className="flex space-x-1">
                                                                         <button
                                                                             onClick={() => {
@@ -717,7 +850,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                     No expenses yet
                                                 </h3>
                                                 <p className="text-gray-500 dark:text-gray-400">
-                                                    {currentMember
+                                                    {currentMemberState
                                                         ? 'Start by adding your first expense to track shared costs.'
                                                         : 'Join the group to add expenses and track shared costs.'
                                                     }
@@ -801,7 +934,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                     )}
 
                                     {/* Join Group Button - Show if not a member */}
-                                    {!currentMember && (
+                                    {!currentMemberState && (
                                         <div className="text-center py-8">
                                             <div className="inline-flex items-center justify-center w-16 h-16 bg-indigo-100 dark:bg-indigo-900/20 rounded-full mb-4">
                                                 <svg className="w-8 h-8 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">

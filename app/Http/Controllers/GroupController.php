@@ -108,7 +108,7 @@ class GroupController extends Controller
 
         // Get all members for display
         $members = $group->members()
-            ->select('id', 'display_name', 'joined_at')
+            ->select('id', 'display_name', 'joined_at', 'session_key')
             ->orderBy('joined_at')
             ->get();
 
@@ -155,7 +155,11 @@ class GroupController extends Controller
             ->first();
 
         if ($existingMember) {
-            return response()->json(['errors' => ['display_name' => ['This name is already taken in this group.']]], 422);
+            return response()->json([
+                'error' => 'Name already taken',
+                'message' => 'This name is already taken in this group. Please choose a different name.',
+                'errors' => ['display_name' => ['This name is already taken in this group.']]
+            ], 422);
         }
 
         // Check if this session already has a member in this group
@@ -185,7 +189,7 @@ class GroupController extends Controller
         $group = Group::where('share_token', $shareToken)->firstOrFail();
 
         $members = $group->members()
-            ->select('id', 'display_name', 'joined_at')
+            ->select('id', 'display_name', 'joined_at', 'session_key')
             ->orderBy('joined_at')
             ->get();
 

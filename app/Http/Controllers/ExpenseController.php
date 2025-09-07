@@ -27,14 +27,8 @@ class ExpenseController extends Controller
         $group = Group::where('share_token', $shareToken)->firstOrFail();
         $sessionId = $request->session()->getId();
 
-        // Ensure current session is a joined member
-        $currentMember = Member::where('group_id', $group->id)
-            ->where('session_key', $sessionId)
-            ->first();
-
-        if (!$currentMember) {
-            return response()->json(['error' => 'You must be a member of this group to add expenses.'], 403);
-        }
+        // Get current member from middleware (already validated)
+        $currentMember = $request->get('current_member');
 
         $validator = Validator::make($request->all(), [
             'title' => 'required|string|max:255',
@@ -69,7 +63,10 @@ class ExpenseController extends Controller
 
         // Only allow editing if created by current session
         if ($expense->created_by_session !== $sessionId) {
-            return response()->json(['error' => 'You can only edit your own expenses.'], 403);
+            return response()->json([
+                'error' => 'Access denied',
+                'message' => 'You can only edit expenses that you created.'
+            ], 403);
         }
 
         $validator = Validator::make($request->all(), [
@@ -102,7 +99,10 @@ class ExpenseController extends Controller
 
         // Only allow deletion if created by current session
         if ($expense->created_by_session !== $sessionId) {
-            return response()->json(['error' => 'You can only delete your own expenses.'], 403);
+            return response()->json([
+                'error' => 'Access denied',
+                'message' => 'You can only delete expenses that you created.'
+            ], 403);
         }
 
         $expense->delete();
