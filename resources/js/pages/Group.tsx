@@ -1,6 +1,8 @@
 import { Head, useForm } from '@inertiajs/react';
 import React, { useState, useEffect } from 'react';
-import { Member } from '../types';
+import { Member, Expense } from '../types';
+import ExpenseForm from '../components/ExpenseForm';
+import ExpenseList from '../components/ExpenseList';
 
 interface Group {
     id: number;
@@ -25,6 +27,9 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
     const [joinError, setJoinError] = useState('');
     const [isJoining, setIsJoining] = useState(false);
     const [membersList, setMembersList] = useState(members);
+    const [expenses, setExpenses] = useState<Expense[]>([]);
+    const [isSubmittingExpense, setIsSubmittingExpense] = useState(false);
+    const [isDeletingExpense, setIsDeletingExpense] = useState<number | null>(null);
     const { delete: destroy, processing } = useForm();
 
     // Check if user needs to join on component mount
@@ -33,6 +38,25 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             setShowJoinModal(true);
         }
     }, [currentMember]);
+
+    // Load expenses when component mounts or when currentMember changes
+    useEffect(() => {
+        if (currentMember) {
+            loadExpenses();
+        }
+    }, [currentMember]);
+
+    const loadExpenses = async () => {
+        try {
+            const response = await fetch(`/groups/${group.share_token}/expenses`);
+            const data = await response.json();
+            if (response.ok) {
+                setExpenses(data.expenses);
+            }
+        } catch (error) {
+            console.error('Error loading expenses:', error);
+        }
+    };
 
     const handleJoin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -64,6 +88,79 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             setJoinError('Failed to join group. Please try again.');
         } finally {
             setIsJoining(false);
+        }
+    };
+
+    const handleExpenseSubmit = async (data: { title: string; amount: number }) => {
+        setIsSubmittingExpense(true);
+        try {
+            const response = await fetch(`/groups/${group.share_token}/expenses`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                },
+                body: JSON.stringify(data),
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                setExpenses(prev => [result.expense, ...prev]);
+            } else {
+                console.error('Error creating expense:', result);
+            }
+        } catch (error) {
+            console.error('Error creating expense:', error);
+        } finally {
+            setIsSubmittingExpense(false);
+        }
+    };
+
+    const handleExpenseEdit = async (expense: Expense) => {
+        try {
+            const response = await fetch(`/groups/${group.share_token}/expenses/${expense.id}`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                },
+                body: JSON.stringify({
+                    title: expense.title,
+                    amount: expense.amount,
+                }),
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                setExpenses(prev => prev.map(e => e.id === expense.id ? result.expense : e));
+            } else {
+                console.error('Error updating expense:', result);
+            }
+        } catch (error) {
+            console.error('Error updating expense:', error);
+        }
+    };
+
+    const handleExpenseDelete = async (expenseId: number) => {
+        setIsDeletingExpense(expenseId);
+        try {
+            const response = await fetch(`/groups/${group.share_token}/expenses/${expenseId}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                },
+            });
+
+            if (response.ok) {
+                setExpenses(prev => prev.filter(e => e.id !== expenseId));
+            } else {
+                const result = await response.json();
+                console.error('Error deleting expense:', result);
+            }
+        } catch (error) {
+            console.error('Error deleting expense:', error);
+        } finally {
+            setIsDeletingExpense(null);
         }
     };
 
@@ -313,6 +410,23 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                     </div>
                                 )}
                             </div>
+
+                            {/* Expenses Section */}
+                            {currentMember && (
+                                <div className="mb-8 space-y-6">
+                                    <ExpenseForm
+                                        onSubmit={handleExpenseSubmit}
+                                        isSubmitting={isSubmittingExpense}
+                                    />
+                                    <ExpenseList
+                                        expenses={expenses}
+                                        currentSessionId={currentMember.session_key || ''}
+                                        onEdit={handleExpenseEdit}
+                                        onDelete={handleExpenseDelete}
+                                        isDeleting={isDeletingExpense}
+                                    />
+                                </div>
+                            )}
 
                             {/* Group Management Section (Owner Only) */}
                             {isOwner && (

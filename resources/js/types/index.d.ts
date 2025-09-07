@@ -27,3 +27,18 @@ export interface Member {
     group_id?: number;
     session_key?: string;
 }
+
+export interface Expense {
+    id: number;
+    group_id: number;
+    payer_member_id: number;
+    title: string;
+    amount: number | string;
+    created_by_session: string;
+    created_at: string;
+    updated_at: string;
+    payer?: {
+        id: number;
+        display_name: string;
+    };
+}

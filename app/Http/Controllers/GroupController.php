@@ -64,7 +64,7 @@ class GroupController extends Controller
         return Inertia::render('Group', [
             'group' => $group,
             'isOwner' => $sessionId === $group->owner_session_id,
-            'currentMember' => $currentMember,
+            'currentMember' => $currentMember ? array_merge($currentMember->toArray(), ['session_key' => $sessionId]) : null,
             'members' => $members,
         ]);
     }

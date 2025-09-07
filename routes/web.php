@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\GroupController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -15,3 +16,9 @@ Route::delete('/groups/{shareToken}', [GroupController::class, 'destroy'])->name
 // Member management routes
 Route::post('/groups/{shareToken}/join', [GroupController::class, 'join'])->name('groups.join');
 Route::get('/groups/{shareToken}/members', [GroupController::class, 'members'])->name('groups.members');
+
+// Expense management routes
+Route::get('/groups/{shareToken}/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
+Route::post('/groups/{shareToken}/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
+Route::patch('/groups/{shareToken}/expenses/{id}', [ExpenseController::class, 'update'])->name('expenses.update');
+Route::delete('/groups/{shareToken}/expenses/{id}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
