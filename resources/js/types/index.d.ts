@@ -19,3 +19,11 @@ export interface User {
     updated_at: string;
     [key: string]: unknown; // This allows for additional properties...
 }
+
+export interface Member {
+    id: number;
+    display_name: string;
+    joined_at: string;
+    group_id?: number;
+    session_key?: string;
+}
