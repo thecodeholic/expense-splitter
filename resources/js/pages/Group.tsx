@@ -4,6 +4,9 @@ import { Member, Expense, Balance, Settlement, BalancesResponse } from '../types
 import ExpenseForm from '../components/ExpenseForm';
 import ExpenseList from '../components/ExpenseList';
 import BalancesSection from '../components/BalancesSection';
+import JoinModal from '../components/JoinModal';
+import { ExpenseListSkeleton, MemberListSkeleton, BalanceListSkeleton, SettlementListSkeleton } from '../components/SkeletonLoader';
+import { ToastProvider, useToast, toast } from '../lib/toast';
 import sessionManager from '../lib/sessionManager';
 
 interface Group {
@@ -21,15 +24,12 @@ interface GroupPageProps {
     members: Member[];
 }
 
-export default function Group({ group, isOwner, currentMember, members }: GroupPageProps) {
+function GroupContent({ group, isOwner, currentMember, members }: GroupPageProps) {
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [copied, setCopied] = useState(false);
     const [showJoinModal, setShowJoinModal] = useState(false);
-    const [displayName, setDisplayName] = useState('');
-    const [joinError, setJoinError] = useState('');
     const [isJoining, setIsJoining] = useState(false);
-    const [actionError, setActionError] = useState('');
-    const [showActionError, setShowActionError] = useState(false);
+    const { addToast } = useToast();
     const [membersList, setMembersList] = useState(members);
     const [currentMemberState, setCurrentMemberState] = useState<Member | null>(currentMember);
     const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -155,29 +155,19 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
         return currentMemberState !== null || isOwner;
     };
 
-    // Helper function to show action error
-    const showActionErrorModal = (message: string) => {
-        setActionError(message);
-        setShowActionError(true);
-    };
-
     // Helper function to handle API errors
     const handleApiError = (error: any, defaultMessage: string) => {
         if (error?.requires_join) {
             setShowJoinModal(true);
         } else if (error?.message) {
-            showActionErrorModal(error.message);
+            addToast(toast.error('Action Failed', error.message));
         } else {
-            showActionErrorModal(defaultMessage);
+            addToast(toast.error('Action Failed', defaultMessage));
         }
     };
 
-    const handleJoin = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!displayName.trim()) return;
-
+    const handleJoin = async (displayName: string) => {
         setIsJoining(true);
-        setJoinError('');
 
         try {
             const response = await fetch(`/groups/${group.share_token}/join`, {
@@ -208,15 +198,15 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
 
                 // Reload all data to get updated member information
                 loadAllData();
+
+                addToast(toast.success('Welcome!', `You've successfully joined ${group.name}`));
             } else {
-                if (data.error === 'Name already taken') {
-                    setJoinError(data.message || 'This name is already taken in this group.');
-                } else {
-                    setJoinError(data.message || 'Failed to join group. Please try again.');
-                }
+                // Let the JoinModal handle the error display
+                throw new Error(data.message || 'Failed to join group. Please try again.');
             }
-        } catch (error) {
-            setJoinError('Failed to join group. Please try again.');
+        } catch (error: any) {
+            // Re-throw the error so JoinModal can handle it
+            throw error;
         } finally {
             setIsJoining(false);
         }
@@ -244,6 +234,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             if (response.ok) {
                 setExpenses(prev => [result.expense, ...prev]);
                 loadAllData(); // Refresh all data when expense is added
+                addToast(toast.success('Expense Added', `"${data.title}" has been added successfully`));
             } else {
                 if (response.status === 403) {
                     handleApiError(result, 'You must be a member of this group to add expenses.');
@@ -317,6 +308,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             if (response.ok) {
                 setExpenses(prev => prev.filter(e => e.id !== expenseId));
                 loadAllData(); // Refresh all data when expense is deleted
+                addToast(toast.success('Expense Deleted', 'The expense has been removed successfully'));
             } else {
                 const result = await response.json();
                 if (response.status === 403) {
@@ -346,9 +338,11 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
         try {
             await navigator.clipboard.writeText(window.location.href);
             setCopied(true);
+            addToast(toast.success('Link Copied', 'Group link has been copied to clipboard'));
             setTimeout(() => setCopied(false), 2000);
         } catch (err) {
             console.error('Failed to copy: ', err);
+            addToast(toast.error('Copy Failed', 'Unable to copy link to clipboard'));
         }
     };
 
@@ -359,105 +353,14 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                 <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700" rel="stylesheet" />
             </Head>
 
-            {/* Action Error Modal */}
-            {showActionError && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-8">
-                        <div className="text-center mb-6">
-                            <div className="inline-flex items-center justify-center w-16 h-16 bg-red-100 dark:bg-red-900/20 rounded-2xl mb-4">
-                                <svg className="w-8 h-8 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                                </svg>
-                            </div>
-                            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-                                Action Failed
-                            </h2>
-                            <p className="text-gray-600 dark:text-gray-400">
-                                {actionError}
-                            </p>
-                        </div>
-
-                        <div className="flex space-x-3">
-                            <button
-                                onClick={() => setShowActionError(false)}
-                                className="flex-1 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-6 py-3 rounded-xl font-semibold hover:bg-gray-300 dark:hover:bg-gray-600 transition-all duration-200 flex items-center justify-center space-x-2"
-                            >
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                </svg>
-                                <span>Close</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
             {/* Join Group Modal */}
-            {showJoinModal && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-8">
-                        <div className="text-center mb-6">
-                            <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl mb-4 shadow-lg">
-                                <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                </svg>
-                            </div>
-                            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-                                Join {group.name}
-                            </h2>
-                            <p className="text-gray-600 dark:text-gray-400">
-                                Choose a display name to join this group
-                            </p>
-                        </div>
-
-                        <form onSubmit={handleJoin} className="space-y-4">
-                            <div>
-                                <label htmlFor="displayName" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                                    Display Name
-                                </label>
-                                <input
-                                    type="text"
-                                    id="displayName"
-                                    value={displayName}
-                                    onChange={(e) => setDisplayName(e.target.value)}
-                                    className="w-full px-4 py-3 border-2 border-gray-200 dark:border-gray-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:text-white"
-                                    placeholder="Enter your display name"
-                                    required
-                                    disabled={isJoining}
-                                />
-                                {joinError && (
-                                    <p className="mt-2 text-sm text-red-600 dark:text-red-400">{joinError}</p>
-                                )}
-                            </div>
-
-                            <div className="flex space-x-3">
-                                <button
-                                    type="submit"
-                                    disabled={isJoining || !displayName.trim()}
-                                    className="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
-                                >
-                                    {isJoining ? (
-                                        <>
-                                            <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                            </svg>
-                                            <span>Joining...</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                                            </svg>
-                                            <span>Join Group</span>
-                                        </>
-                                    )}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <JoinModal
+                isOpen={showJoinModal}
+                onClose={() => setShowJoinModal(false)}
+                onJoin={handleJoin}
+                groupName={group.name}
+                isJoining={isJoining}
+            />
 
             {/* Background with gradient and animated elements */}
             <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-cyan-50 dark:from-gray-900 dark:via-gray-800 dark:to-indigo-900 relative overflow-hidden">
@@ -468,7 +371,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                     <div className="absolute top-40 left-40 w-80 h-80 bg-pink-300 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-blob animation-delay-4000"></div>
                 </div>
 
-                <div className="relative z-10 flex min-h-screen flex-col items-center justify-center p-6 lg:p-8">
+                <div className="relative z-10 flex min-h-screen flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
                     <div className="w-full max-w-4xl mx-auto">
                         {/* Header */}
                         <div className="text-center mb-8">
@@ -491,11 +394,36 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                         </div>
 
                         {/* Main Content Card */}
-                        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg rounded-3xl shadow-2xl border border-white/20 dark:border-gray-700/20 p-8 lg:p-12">
+                        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg rounded-3xl shadow-2xl border border-white/20 dark:border-gray-700/20 p-6 sm:p-8 lg:p-12">
                             {loading ? (
-                                <div className="flex items-center justify-center py-12">
-                                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div>
-                                    <span className="ml-4 text-gray-600 dark:text-gray-400">Loading group data...</span>
+                                <div className="space-y-8">
+                                    {/* Share Link Skeleton */}
+                                    <div>
+                                        <div className="h-6 w-32 bg-gray-200 dark:bg-gray-700 rounded mb-4 animate-pulse"></div>
+                                        <div className="h-4 w-64 bg-gray-200 dark:bg-gray-700 rounded mb-4 animate-pulse"></div>
+                                        <div className="flex space-x-3">
+                                            <div className="flex-1 h-12 bg-gray-200 dark:bg-gray-700 rounded-xl animate-pulse"></div>
+                                            <div className="w-24 h-12 bg-gray-200 dark:bg-gray-700 rounded-xl animate-pulse"></div>
+                                        </div>
+                                    </div>
+
+                                    {/* Members Skeleton */}
+                                    <div>
+                                        <div className="h-6 w-40 bg-gray-200 dark:bg-gray-700 rounded mb-4 animate-pulse"></div>
+                                        <MemberListSkeleton count={2} />
+                                    </div>
+
+                                    {/* Balances Skeleton */}
+                                    <div>
+                                        <div className="h-6 w-48 bg-gray-200 dark:bg-gray-700 rounded mb-4 animate-pulse"></div>
+                                        <BalanceListSkeleton count={3} />
+                                    </div>
+
+                                    {/* Expenses Skeleton */}
+                                    <div>
+                                        <div className="h-6 w-32 bg-gray-200 dark:bg-gray-700 rounded mb-4 animate-pulse"></div>
+                                        <ExpenseListSkeleton count={3} />
+                                    </div>
                                 </div>
                             ) : (
                                 <div className="space-y-8">
@@ -510,13 +438,13 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                         <p className="text-gray-600 dark:text-gray-400 mb-4">
                                             Send this link to your friends so they can view and join the group
                                         </p>
-                                        <div className="flex space-x-3">
+                                        <div className="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3">
                                             <div className="flex-1 relative">
                                                 <input
                                                     type="text"
                                                     value={window.location.href}
                                                     readOnly
-                                                    className="w-full px-4 py-4 bg-gray-50 dark:bg-gray-700 border-2 border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white text-sm font-mono"
+                                                    className="w-full px-4 py-4 bg-gray-50 dark:bg-gray-700 border-2 border-gray-200 dark:border-gray-600 rounded-xl text-gray-900 dark:text-white text-sm font-mono mobile-text-size"
                                                 />
                                                 <div className="absolute inset-y-0 right-0 flex items-center pr-4">
                                                     <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -527,7 +455,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                             <button
                                                 type="button"
                                                 onClick={copyShareLink}
-                                                className={`px-6 py-4 rounded-xl font-semibold transition-all duration-200 flex items-center space-x-2 ${
+                                                className={`px-6 py-4 rounded-xl font-semibold transition-all duration-200 flex items-center justify-center space-x-2 mobile-tap-target ${
                                                     copied
                                                         ? 'bg-green-500 hover:bg-green-600 text-white'
                                                         : 'bg-indigo-500 hover:bg-indigo-600 text-white hover:scale-105'
@@ -608,15 +536,29 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                         ))}
                                     </div>
                                 ) : (
-                                    <div className="text-center py-8">
-                                        <div className="inline-flex items-center justify-center w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-full mb-4">
-                                            <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <div className="text-center py-12">
+                                        <div className="inline-flex items-center justify-center w-20 h-20 bg-indigo-100 dark:bg-indigo-900/20 rounded-full mb-6">
+                                            <svg className="w-10 h-10 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                                             </svg>
                                         </div>
-                                        <p className="text-gray-500 dark:text-gray-400">
-                                            No members yet. Share the link to invite others!
+                                        <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
+                                            Be the first to join this group
+                                        </h3>
+                                        <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-md mx-auto">
+                                            Share the link above to invite friends, or join the group yourself to start adding expenses.
                                         </p>
+                                        {!currentMemberState && (
+                                            <button
+                                                onClick={() => setShowJoinModal(true)}
+                                                className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center space-x-2 mx-auto"
+                                            >
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                                </svg>
+                                                <span>Join Group</span>
+                                            </button>
+                                        )}
                                     </div>
                                         )}
                                     </div>
@@ -713,15 +655,23 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                 )}
                                             </div>
                                         ) : (
-                                            <div className="text-center py-8">
-                                                <div className="inline-flex items-center justify-center w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-full mb-4">
-                                                    <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <div className="text-center py-12">
+                                                <div className="inline-flex items-center justify-center w-20 h-20 bg-green-100 dark:bg-green-900/20 rounded-full mb-6">
+                                                    <svg className="w-10 h-10 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
                                                     </svg>
                                                 </div>
-                                                <p className="text-gray-500 dark:text-gray-400">
-                                                    No expenses yet. Add some expenses to see balances.
+                                                <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
+                                                    All settled up!
+                                                </h3>
+                                                <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-md mx-auto">
+                                                    No outstanding balances. Everyone is even! Add some expenses to start tracking shared costs.
                                                 </p>
+                                                {currentMemberState && (
+                                                    <div className="text-sm text-gray-400 dark:text-gray-500">
+                                                        💡 Tip: Add expenses to see who owes what
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                     </div>
@@ -840,21 +790,32 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                                 ))}
                                             </div>
                                         ) : (
-                                            <div className="text-center py-8">
-                                                <div className="inline-flex items-center justify-center w-16 h-16 bg-gray-100 dark:bg-gray-700 rounded-full mb-4">
-                                                    <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <div className="text-center py-12">
+                                                <div className="inline-flex items-center justify-center w-20 h-20 bg-blue-100 dark:bg-blue-900/20 rounded-full mb-6">
+                                                    <svg className="w-10 h-10 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                                     </svg>
                                                 </div>
-                                                <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
-                                                    No expenses yet
+                                                <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
+                                                    Add the first expense
                                                 </h3>
-                                                <p className="text-gray-500 dark:text-gray-400">
+                                                <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-md mx-auto">
                                                     {currentMemberState
-                                                        ? 'Start by adding your first expense to track shared costs.'
-                                                        : 'Join the group to add expenses and track shared costs.'
+                                                        ? 'Start tracking shared costs by adding your first expense. Perfect for splitting bills, meals, or any group activities!'
+                                                        : 'Join the group to add expenses and track shared costs with your friends.'
                                                     }
                                                 </p>
+                                                {!currentMemberState && (
+                                                    <button
+                                                        onClick={() => setShowJoinModal(true)}
+                                                        className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center space-x-2 mx-auto"
+                                                    >
+                                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                                        </svg>
+                                                        <span>Join to Add Expenses</span>
+                                                    </button>
+                                                )}
                                             </div>
                                         )}
                                     </div>
@@ -933,37 +894,12 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                         </div>
                                     )}
 
-                                    {/* Join Group Button - Show if not a member */}
-                                    {!currentMemberState && (
-                                        <div className="text-center py-8">
-                                            <div className="inline-flex items-center justify-center w-16 h-16 bg-indigo-100 dark:bg-indigo-900/20 rounded-full mb-4">
-                                                <svg className="w-8 h-8 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
-                                                Want to add expenses?
-                                            </h3>
-                                            <p className="text-gray-500 dark:text-gray-400 mb-4">
-                                                Join the group to add, edit, and manage expenses.
-                                            </p>
-                                            <button
-                                                onClick={() => setShowJoinModal(true)}
-                                                className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center space-x-2 mx-auto"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                                                </svg>
-                                                <span>Join Group</span>
-                                            </button>
-                                        </div>
-                                    )}
 
                                     {/* Action Buttons */}
                                     <div className="flex flex-col sm:flex-row gap-4">
                                         <a
                                             href="/"
-                                            className="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white px-6 py-4 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center justify-center space-x-2"
+                                            className="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white px-6 py-4 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center justify-center space-x-2 mobile-tap-target"
                                         >
                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -972,7 +908,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                         </a>
                                         <a
                                             href="/"
-                                            className="flex-1 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-6 py-4 rounded-xl font-semibold hover:bg-gray-200 dark:hover:bg-gray-600 transition-all duration-200 flex items-center justify-center space-x-2"
+                                            className="flex-1 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-6 py-4 rounded-xl font-semibold hover:bg-gray-200 dark:hover:bg-gray-600 transition-all duration-200 flex items-center justify-center space-x-2 mobile-tap-target"
                                         >
                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
@@ -988,4 +924,8 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             </div>
         </>
     );
+}
+
+export default function Group(props: GroupPageProps) {
+    return <GroupContent {...props} />;
 }
