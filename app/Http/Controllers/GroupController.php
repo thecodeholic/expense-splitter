@@ -140,4 +140,119 @@ class GroupController extends Controller
 
         return response()->json(['members' => $members]);
     }
+
+    public function balances($shareToken)
+    {
+        $group = Group::where('share_token', $shareToken)->firstOrFail();
+
+        // Get all current members
+        $members = $group->members()->get();
+
+        if ($members->isEmpty()) {
+            return response()->json([
+                'balances' => [],
+                'settlements' => []
+            ]);
+        }
+
+        // Get all expenses for this group
+        $expenses = $group->expenses()->get();
+
+        // Calculate balances for each member
+        $balances = [];
+        $totalExpenses = $expenses->sum('amount');
+        $memberCount = $members->count();
+        $equalShare = $memberCount > 0 ? bcdiv($totalExpenses, $memberCount, 2) : '0.00';
+
+        foreach ($members as $member) {
+            // Calculate paid_total: sum of amounts where member is payer
+            $paidTotal = $expenses->where('payer_member_id', $member->id)->sum('amount');
+
+            // Calculate owed_total: equal share of all expenses
+            $owedTotal = $equalShare;
+
+            // Calculate net: paid_total - owed_total
+            $net = bcsub($paidTotal, $owedTotal, 2);
+
+            $balances[] = [
+                'member_id' => $member->id,
+                'name' => $member->display_name,
+                'paid_total' => $paidTotal,
+                'owed_total' => $owedTotal,
+                'net' => $net,
+            ];
+        }
+
+        // Calculate minimal settlements using greedy algorithm
+        $settlements = $this->calculateMinimalSettlements($balances);
+
+        return response()->json([
+            'balances' => $balances,
+            'settlements' => $settlements
+        ]);
+    }
+
+    private function calculateMinimalSettlements($balances)
+    {
+        $settlements = [];
+
+        // Separate positive and negative balances
+        $creditors = array_filter($balances, function($balance) {
+            return bccomp($balance['net'], '0', 2) > 0;
+        });
+
+        $debtors = array_filter($balances, function($balance) {
+            return bccomp($balance['net'], '0', 2) < 0;
+        });
+
+        // Sort creditors by net amount (descending) and debtors by net amount (ascending)
+        usort($creditors, function($a, $b) {
+            return bccomp($b['net'], $a['net'], 2);
+        });
+
+        usort($debtors, function($a, $b) {
+            return bccomp($a['net'], $b['net'], 2);
+        });
+
+        $creditorIndex = 0;
+        $debtorIndex = 0;
+
+        while ($creditorIndex < count($creditors) && $debtorIndex < count($debtors)) {
+            $creditor = &$creditors[$creditorIndex];
+            $debtor = &$debtors[$debtorIndex];
+
+            // Calculate how much the debtor owes (absolute value of their negative net)
+            $debtorOwed = bcmul($debtor['net'], '-1', 2);
+
+            // Calculate how much the creditor is owed
+            $creditorOwed = $creditor['net'];
+
+            // The transfer amount is the minimum of what debtor owes and what creditor is owed
+            $transferAmount = bccomp($debtorOwed, $creditorOwed, 2) <= 0 ? $debtorOwed : $creditorOwed;
+
+            if (bccomp($transferAmount, '0', 2) > 0) {
+                $settlements[] = [
+                    'from_member_id' => $debtor['member_id'],
+                    'to_member_id' => $creditor['member_id'],
+                    'amount' => $transferAmount,
+                ];
+
+                // Update the balances
+                $debtor['net'] = bcadd($debtor['net'], $transferAmount, 2);
+                $creditor['net'] = bcsub($creditor['net'], $transferAmount, 2);
+            }
+
+            // Move to next creditor if current one is fully settled
+            if (bccomp($creditor['net'], '0', 2) <= 0) {
+                $creditorIndex++;
+            }
+
+            // Move to next debtor if current one is fully settled
+            if (bccomp($debtor['net'], '0', 2) >= 0) {
+                $debtorIndex++;
+            }
+        }
+
+        return $settlements;
+    }
 }

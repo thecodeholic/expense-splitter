@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Member, Expense } from '../types';
 import ExpenseForm from '../components/ExpenseForm';
 import ExpenseList from '../components/ExpenseList';
+import BalancesSection from '../components/BalancesSection';
 
 interface Group {
     id: number;
@@ -30,6 +31,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [isSubmittingExpense, setIsSubmittingExpense] = useState(false);
     const [isDeletingExpense, setIsDeletingExpense] = useState<number | null>(null);
+    const [balancesRefreshTrigger, setBalancesRefreshTrigger] = useState(0);
     const { delete: destroy, processing } = useForm();
 
     // Check if user needs to join on component mount
@@ -56,6 +58,10 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
         } catch (error) {
             console.error('Error loading expenses:', error);
         }
+    };
+
+    const refreshBalances = () => {
+        setBalancesRefreshTrigger(prev => prev + 1);
     };
 
     const handleJoin = async (e: React.FormEvent) => {
@@ -106,6 +112,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             const result = await response.json();
             if (response.ok) {
                 setExpenses(prev => [result.expense, ...prev]);
+                refreshBalances(); // Refresh balances when expense is added
             } else {
                 console.error('Error creating expense:', result);
             }
@@ -133,6 +140,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
             const result = await response.json();
             if (response.ok) {
                 setExpenses(prev => prev.map(e => e.id === expense.id ? result.expense : e));
+                refreshBalances(); // Refresh balances when expense is edited
             } else {
                 console.error('Error updating expense:', result);
             }
@@ -153,6 +161,7 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
 
             if (response.ok) {
                 setExpenses(prev => prev.filter(e => e.id !== expenseId));
+                refreshBalances(); // Refresh balances when expense is deleted
             } else {
                 const result = await response.json();
                 console.error('Error deleting expense:', result);
@@ -410,6 +419,16 @@ export default function Group({ group, isOwner, currentMember, members }: GroupP
                                     </div>
                                 )}
                             </div>
+
+                            {/* Balances Section */}
+                            {currentMember && (
+                                <BalancesSection
+                                    groupToken={group.share_token}
+                                    members={membersList}
+                                    currentMemberId={currentMember.id}
+                                    refreshTrigger={balancesRefreshTrigger}
+                                />
+                            )}
 
                             {/* Expenses Section */}
                             {currentMember && (

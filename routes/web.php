@@ -16,6 +16,7 @@ Route::delete('/groups/{shareToken}', [GroupController::class, 'destroy'])->name
 // Member management routes
 Route::post('/groups/{shareToken}/join', [GroupController::class, 'join'])->name('groups.join');
 Route::get('/groups/{shareToken}/members', [GroupController::class, 'members'])->name('groups.members');
+Route::get('/groups/{shareToken}/balances', [GroupController::class, 'balances'])->name('groups.balances');
 
 // Expense management routes
 Route::get('/groups/{shareToken}/expenses', [ExpenseController::class, 'index'])->name('expenses.index');

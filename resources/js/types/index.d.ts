@@ -42,3 +42,22 @@ export interface Expense {
         display_name: string;
     };
 }
+
+export interface Balance {
+    member_id: number;
+    name: string;
+    paid_total: number | string;
+    owed_total: number | string;
+    net: number | string;
+}
+
+export interface Settlement {
+    from_member_id: number;
+    to_member_id: number;
+    amount: number | string;
+}
+
+export interface BalancesResponse {
+    balances: Balance[];
+    settlements: Settlement[];
+}
