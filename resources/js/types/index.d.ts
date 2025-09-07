@@ -61,3 +61,15 @@ export interface BalancesResponse {
     balances: Balance[];
     settlements: Settlement[];
 }
+
+export interface UserGroup {
+    id: number;
+    name: string;
+    share_token: string;
+    created_at: string;
+    members_count: number;
+    expenses_count: number;
+    share_url: string;
+    type: 'created' | 'joined';
+    is_owner: boolean;
+}

@@ -10,6 +10,57 @@ use Inertia\Inertia;
 
 class GroupController extends Controller
 {
+    public function index(Request $request)
+    {
+        $sessionId = $request->session()->getId();
+
+        // Get groups created by the user
+        $createdGroups = Group::where('owner_session_id', $sessionId)
+            ->withCount(['members', 'expenses'])
+            ->get()
+            ->map(function ($group) {
+                return [
+                    'id' => $group->id,
+                    'name' => $group->name,
+                    'share_token' => $group->share_token,
+                    'created_at' => $group->created_at,
+                    'members_count' => $group->members_count,
+                    'expenses_count' => $group->expenses_count,
+                    'share_url' => url("/groups/{$group->share_token}"),
+                    'type' => 'created',
+                    'is_owner' => true,
+                ];
+            });
+
+        // Get groups where the user is a member (but not the owner)
+        $joinedGroups = Group::whereHas('members', function ($query) use ($sessionId) {
+                $query->where('session_key', $sessionId);
+            })
+            ->where('owner_session_id', '!=', $sessionId)
+            ->withCount(['members', 'expenses'])
+            ->get()
+            ->map(function ($group) {
+                return [
+                    'id' => $group->id,
+                    'name' => $group->name,
+                    'share_token' => $group->share_token,
+                    'created_at' => $group->created_at,
+                    'members_count' => $group->members_count,
+                    'expenses_count' => $group->expenses_count,
+                    'share_url' => url("/groups/{$group->share_token}"),
+                    'type' => 'joined',
+                    'is_owner' => false,
+                ];
+            });
+
+        // Combine and sort all groups by creation date
+        $allGroups = $createdGroups->concat($joinedGroups)
+            ->sortByDesc('created_at')
+            ->values();
+
+        return response()->json(['groups' => $allGroups]);
+    }
+
     public function store(Request $request)
     {
         \Log::info('Group creation request received', [

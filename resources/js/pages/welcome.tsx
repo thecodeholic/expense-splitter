@@ -1,13 +1,21 @@
 import { Head, useForm, router } from '@inertiajs/react';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { UserGroup } from '../types';
 
 export default function Welcome({ share_url, success, errors }: { share_url?: string; success?: string; errors?: any }) {
     const [showShareUrl, setShowShareUrl] = useState(!!share_url);
     const [currentShareUrl, setCurrentShareUrl] = useState(share_url || '');
     const [copied, setCopied] = useState(false);
+    const [userGroups, setUserGroups] = useState<UserGroup[]>([]);
+    const [loadingGroups, setLoadingGroups] = useState(true);
     const { data, setData, post, processing, errors: formErrors } = useForm({
         name: '',
     });
+
+    // Load user groups on component mount
+    useEffect(() => {
+        loadUserGroups();
+    }, []);
 
     // Update state when props change
     React.useEffect(() => {
@@ -17,6 +25,21 @@ export default function Welcome({ share_url, success, errors }: { share_url?: st
             setShowShareUrl(true);
         }
     }, [share_url, success, errors]);
+
+    const loadUserGroups = async () => {
+        try {
+            setLoadingGroups(true);
+            const response = await fetch('/groups');
+            const data = await response.json();
+            if (response.ok) {
+                setUserGroups(data.groups);
+            }
+        } catch (error) {
+            console.error('Error loading user groups:', error);
+        } finally {
+            setLoadingGroups(false);
+        }
+    };
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -30,6 +53,8 @@ export default function Welcome({ share_url, success, errors }: { share_url?: st
                     setCurrentShareUrl(page.props.share_url);
                 }
                 setShowShareUrl(true);
+                // Refresh the groups list
+                loadUserGroups();
             },
             onError: (errors) => {
                 console.log('Form errors:', errors);
@@ -84,6 +109,117 @@ export default function Welcome({ share_url, success, errors }: { share_url?: st
                                 Create groups, track spending, and settle up easily.
                             </p>
                         </div>
+
+                        {/* User Groups Section */}
+                        {!loadingGroups && userGroups.length > 0 && (
+                            <div className="max-w-6xl mx-auto mb-8">
+                                <div className="text-center mb-6">
+                                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
+                                        Your Groups
+                                    </h2>
+                                    <p className="text-gray-600 dark:text-gray-400">
+                                        Groups you've created and joined
+                                    </p>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                    {userGroups.map((group) => (
+                                        <div
+                                            key={group.id}
+                                            className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg rounded-2xl shadow-lg border border-white/20 dark:border-gray-700/20 p-6 hover:shadow-xl transition-all duration-200 hover:scale-105"
+                                        >
+                                            <div className="flex items-start justify-between mb-4">
+                                                <div className="flex-1">
+                                                    <div className="flex items-center space-x-2 mb-1">
+                                                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                                                            {group.name}
+                                                        </h3>
+                                                        {group.is_owner ? (
+                                                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
+                                                                <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                                                </svg>
+                                                                Owner
+                                                            </span>
+                                                        ) : (
+                                                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+                                                                <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                                                </svg>
+                                                                Member
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                                                        {group.is_owner ? 'Created' : 'Joined'} {new Date(group.created_at).toLocaleDateString('en-US', {
+                                                            month: 'short',
+                                                            day: 'numeric',
+                                                            year: 'numeric'
+                                                        })}
+                                                    </p>
+                                                </div>
+                                                <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
+                                                    group.is_owner
+                                                        ? 'bg-gradient-to-r from-indigo-500 to-purple-600'
+                                                        : 'bg-gradient-to-r from-green-500 to-emerald-600'
+                                                }`}>
+                                                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                                                    </svg>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center justify-between text-sm text-gray-600 dark:text-gray-400 mb-4">
+                                                <div className="flex items-center space-x-4">
+                                                    <span className="flex items-center">
+                                                        <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                                                        </svg>
+                                                        {group.members_count} members
+                                                    </span>
+                                                    <span className="flex items-center">
+                                                        <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                                        </svg>
+                                                        {group.expenses_count} expenses
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex space-x-2">
+                                                <a
+                                                    href={group.share_url}
+                                                    className={`flex-1 px-4 py-2 rounded-lg font-medium transition-all duration-200 hover:scale-105 flex items-center justify-center space-x-2 text-sm ${
+                                                        group.is_owner
+                                                            ? 'bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white'
+                                                            : 'bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white'
+                                                    }`}
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                                    </svg>
+                                                    <span>View</span>
+                                                </a>
+                                                {group.is_owner && (
+                                                    <button
+                                                        onClick={() => {
+                                                            navigator.clipboard.writeText(group.share_url);
+                                                            // You could add a toast notification here
+                                                        }}
+                                                        className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-200 dark:hover:bg-gray-600 transition-all duration-200 flex items-center justify-center"
+                                                        title="Copy share link"
+                                                    >
+                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                                        </svg>
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
                         <div className="max-w-2xl mx-auto">
                             <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-lg rounded-3xl shadow-2xl border border-white/20 dark:border-gray-700/20 p-8 lg:p-12 animate-fade-in-up animation-delay-400">
@@ -222,7 +358,10 @@ export default function Welcome({ share_url, success, errors }: { share_url?: st
                                         <div className="flex space-x-4">
                                             <button
                                                 type="button"
-                                                onClick={() => setShowShareUrl(false)}
+                                                onClick={() => {
+                                                    setShowShareUrl(false);
+                                                    loadUserGroups(); // Refresh groups list
+                                                }}
                                                 className="flex-1 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 px-6 py-4 rounded-xl font-semibold hover:bg-gray-200 dark:hover:bg-gray-600 transition-all duration-200 flex items-center justify-center space-x-2"
                                             >
                                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
